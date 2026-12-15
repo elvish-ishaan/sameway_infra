@@ -7,8 +7,8 @@ metadata:
 spec:
   acme:
     server: https://acme-v02.api.letsencrypt.org/directory
-    # Expiry and problem notices go here: use a mailbox somebody reads.
-    email: ops@sameway.mobi
+    # No contact email on purpose: Let's Encrypt stopped sending expiry notices in 2025 and the
+    # certificate renews itself. Add `email:` here if a person should hear about account problems.
     privateKeySecretRef:
       name: letsencrypt-prod-account-key
     solvers:

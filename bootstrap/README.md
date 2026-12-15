@@ -22,9 +22,8 @@ kubectl -n argocd port-forward svc/argocd-server 8080:443     # UI at https://lo
 
 The UI stays private (port-forward) until there is a reason to expose it.
 
-If this repo is private, add it to Argo CD first (Settings → Repositories, with a read-only deploy
-key). Then replace `https://github.com/OWNER/sameway_infra.git` in `bootstrap/root-app.yaml` and
-every file under `apps/` with the real clone URL.
+The repo is public, so Argo CD needs no credentials to read it. If it is made private, add it to
+Argo CD first (Settings → Repositories, with a read-only deploy key).
 
 ## 3. Hand over to git
 

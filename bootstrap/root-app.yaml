@@ -1,8 +1,8 @@
 # The one object applied by hand (after installing Argo CD, see README.md). It makes Argo CD
 # watch apps/, which holds every other Application: from here on, git is the only way in.
 #
-# REPO_URL: replace `https://github.com/OWNER/sameway_infra.git` here and in every file under
-# apps/ with this repo's real clone URL (a private repo also needs a credential in Argo CD).
+# The repo URL here and in every file under apps/ is this repo's clone URL (public, so no credential
+# in Argo CD; a private repo would need one).
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -13,7 +13,7 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: https://github.com/OWNER/sameway_infra.git
+    repoURL: https://github.com/elvish-ishaan/sameway_infra.git
     targetRevision: main
     path: apps
   destination:
