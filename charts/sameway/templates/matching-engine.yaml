@@ -1,0 +1,94 @@
+# Matching Engine: Kafka consumer, no public entry point, no database (CLAUDE.md §1, §10).
+# /healthz and /readyz are reached only by the kubelet, so there is no Service.
+{{- $c := dict "component" "matching-engine" }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: matching-engine-config
+  labels:
+    {{- include "sameway.labels" $c | nindent 4 }}
+data:
+  {{- range $k, $v := .Values.matchingEngine.config }}
+  {{ $k }}: {{ $v | quote }}
+  {{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: matching-engine
+  labels:
+    {{- include "sameway.labels" $c | nindent 4 }}
+  annotations:
+    # Wave 0: the engine is Healthy before the api (wave 1) is rolled, like compose's depends_on.
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  replicas: {{ .Values.matchingEngine.replicas }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      {{- include "sameway.selector" $c | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "sameway.labels" $c | nindent 8 }}
+      annotations:
+        # A ConfigMap change restarts the pods. Secrets are not in this chart: after resealing
+        # one, run `kubectl rollout restart` (docs/deployment.md §7).
+        checksum/config: {{ .Values.matchingEngine.config | toYaml | sha256sum }}
+    spec:
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      # Service links would inject KAFKA_PORT=tcp://… (the `kafka` Service) into the pod.
+      enableServiceLinks: false
+      imagePullSecrets:
+        - name: {{ .Values.imagePullSecretName }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: {{ .Values.runAsUser }}
+        runAsGroup: {{ .Values.runAsUser }}
+      containers:
+        - name: matching-engine
+          image: "{{ .Values.matchingEngine.image.repository }}:{{ required "matchingEngine.image.tag is required (a git sha, never latest)" .Values.matchingEngine.image.tag }}"
+          envFrom:
+            - configMapRef:
+                name: matching-engine-config
+            - secretRef:
+                name: {{ .Values.matchingEngine.secretName }}
+          ports:
+            - name: health
+              containerPort: {{ .Values.matchingEngine.healthPort }}
+          # compose's start_period (30 s) + retries, as a startup window.
+          startupProbe:
+            httpGet: { path: /healthz, port: health }
+            periodSeconds: 5
+            failureThreshold: 12
+          # Liveness is /healthz only: a Redis or Kafka outage must not restart every pod.
+          livenessProbe:
+            httpGet: { path: /healthz, port: health }
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          readinessProbe:
+            httpGet: { path: /readyz, port: health }
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.matchingEngine.resources | nindent 12 }}
+          securityContext:
+            {{- include "sameway.containerSecurity" . | nindent 12 }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: matching-engine
+  labels:
+    {{- include "sameway.labels" $c | nindent 4 }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      {{- include "sameway.selector" $c | nindent 6 }}

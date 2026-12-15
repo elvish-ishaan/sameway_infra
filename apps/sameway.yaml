@@ -1,0 +1,32 @@
+# api + matching-engine + the migrate hook. A new image tag in envs/prod/sameway.values.yaml
+# (committed by the app repo's release workflow) is the whole deploy.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: sameway
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/OWNER/sameway_infra.git
+    targetRevision: main
+    path: charts/sameway
+    helm:
+      valueFiles:
+        - ../../envs/prod/sameway.values.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: sameway
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+    # A failed migration or an unhealthy rollout is retried a few times, then left failed and
+    # visible in Argo CD: it never rolls back by itself (migrations are forward-only).
+    retry:
+      limit: 3
+      backoff: { duration: 1m, factor: 2, maxDuration: 10m }

@@ -1,0 +1,25 @@
+# The one object applied by hand (after installing Argo CD, see README.md). It makes Argo CD
+# watch apps/, which holds every other Application: from here on, git is the only way in.
+#
+# REPO_URL: replace `https://github.com/OWNER/sameway_infra.git` here and in every file under
+# apps/ with this repo's real clone URL (a private repo also needs a credential in Argo CD).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: root
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/OWNER/sameway_infra.git
+    targetRevision: main
+    path: apps
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

@@ -1,0 +1,83 @@
+# Defaults for the Sameway services. Production values (image tags, hostnames, replicas) live in
+# envs/prod/sameway.values.yaml. Secrets are NOT here: they are the SealedSecrets in
+# envs/prod/secrets/, named below and read with envFrom (CLAUDE.md §10).
+#
+# Every number is a first-draft guess until measured under load (CLAUDE.md §11).
+
+# Docker Hub read-only token (SealedSecret `dockerhub-pull`, type kubernetes.io/dockerconfigjson).
+imagePullSecretName: dockerhub-pull
+
+api:
+  image:
+    repository: elvishishaan/sameway-api
+    # Git short sha from infra/images/build.sh. Never `latest`: a moving tag once let a cached
+    # old migrate image run beside a new api. CI writes this value; also drives the migrate image.
+    tag: ""
+  replicas: 2
+  port: 3001
+  # Secret with this service's own variables only (api never sees the engine's Google keys).
+  secretName: api-secrets
+  # Non-secret variables, rendered into a ConfigMap. Anything else is in the Secret.
+  config:
+    NODE_ENV: production
+    LOG_LEVEL: info
+    KAFKA_BROKERS: kafka:29092
+    # Exactly the number of proxies in front of the API (Traefik = 1, if the load balancer
+    # passes the client address through). Too high lets clients spoof their IP past per-IP limits.
+    TRUST_PROXY: "1"
+    CORS_ORIGINS: ""
+    TRACKING_LINK_BASE_URL: ""
+    ADMIN_CONSOLE_URL: ""
+    WHATSAPP_OTP_LANGUAGE: en
+    OPENROUTER_MODEL: anthropic/claude-sonnet-4.5
+    RIDE_CHAT_ENABLED: "false"
+  resources:
+    requests:
+      cpu: 250m
+      memory: 384Mi
+    limits:
+      memory: 768Mi
+
+matchingEngine:
+  image:
+    repository: elvishishaan/sameway-matching-engine
+    tag: ""
+  # The topics have 3 partitions; two instances in one consumer group split them.
+  replicas: 2
+  healthPort: 3200
+  secretName: engine-secrets
+  config:
+    NODE_ENV: production
+    LOG_LEVEL: info
+    KAFKA_BROKERS: kafka:29092
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
+
+migrate:
+  image:
+    repository: elvishishaan/sameway-migrate
+  # DATABASE_URL here is the DIRECT (non-pooled) connection when the API uses a pooler:
+  # Prisma's migration advisory lock fails through PgBouncer-style pooling (P1002).
+  secretName: migrate-secrets
+  # Seconds before a hung migration is killed. A killed migration blocks the sync; the old api keeps serving.
+  activeDeadlineSeconds: 600
+
+# Both services drain on SIGTERM within 15 s (shutdownGraceMs); a hard kill costs a ~45 s
+# Kafka rebalance. 30 s matches the old compose stop_grace_period.
+terminationGracePeriodSeconds: 30
+
+# Image user `bun` (uid/gid 1000 in oven/bun). Numeric so Kubernetes can verify "non-root".
+runAsUser: 1000
+
+ingress:
+  enabled: true
+  # k3s (Civo) ships Traefik with this class. WebSockets pass through without annotations.
+  className: traefik
+  host: ""
+  # Created by cert-manager from the ClusterIssuer (cluster/letsencrypt-issuer.yaml).
+  clusterIssuer: letsencrypt-prod
+  tlsSecretName: api-tls

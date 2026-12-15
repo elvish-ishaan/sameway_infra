@@ -1,0 +1,39 @@
+# Defaults for the in-cluster Kafka. Production overrides live in envs/prod/kafka.values.yaml.
+# Mirrors infra/production/compose.yaml in the app repo (same image, same broker settings).
+
+image:
+  # Same image for the broker and the topics Job (it ships kafka-topics.sh).
+  repository: apache/kafka
+  tag: "4.1.0"
+
+# Port clients use (KAFKA_BROKERS=kafka:29092). Plaintext: @repo/kafka has no TLS/SASL yet
+# (CLAUDE.md §3.4), so the broker is reachable only inside the cluster.
+port: 29092
+controllerPort: 9093
+
+persistence:
+  # One broker = no replication: this volume is the only copy of unconsumed events.
+  # Empty = the cluster's default StorageClass (Civo: civo-volume). Volume expansion on
+  # Civo is offline, so start with room to spare.
+  storageClass: ""
+  size: 20Gi
+
+# JVM heap. The image default is 1 GB; 512 MB is plenty for our message rate. Keep the
+# memory limit comfortably above heap + page cache needs.
+heap: "-Xms512m -Xmx512m"
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 768Mi
+  limits:
+    memory: 1280Mi
+
+# Topics are created by the Job only, never by a producer typo (auto-create is off, CLAUDE.md §5).
+# Replication factor must equal the broker count: 1 here.
+topics:
+  replicationFactor: 1
+
+# Both services drain on SIGTERM; a hard kill costs a ~45 s consumer rebalance, but the broker
+# itself needs time to flush its log.
+terminationGracePeriodSeconds: 60

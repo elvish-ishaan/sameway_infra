@@ -1,0 +1,7 @@
+apiVersion: v2
+name: sameway
+description: Sameway Core API, Matching Engine and the one-shot database migration
+type: application
+version: 0.1.0
+# Not an app version: images are pinned per service by git sha in envs/prod/sameway.values.yaml.
+appVersion: "0.0.0"

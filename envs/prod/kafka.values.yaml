@@ -1,0 +1,4 @@
+# Production values for charts/kafka. Defaults and the reasoning are in charts/kafka/values.yaml.
+persistence:
+  # Empty = Civo's default StorageClass (civo-volume). Expansion there is offline: leave room.
+  size: 20Gi

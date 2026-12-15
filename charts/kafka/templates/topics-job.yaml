@@ -1,0 +1,66 @@
+# The script is the app repo's infra/scripts/create-topics.sh, copied here by its release
+# workflow (files/create-topics.sh). Never edit the copy by hand: the topic catalog lives in
+# packages/kafka-schemas/src/topics.ts in the app repo (CLAUDE.md §5).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kafka-topics-script
+  labels:
+    app.kubernetes.io/name: kafka
+    app.kubernetes.io/part-of: sameway
+  annotations:
+    # Must exist before the hook Job below (wave 1) starts.
+    argocd.argoproj.io/sync-wave: "0"
+data:
+  create-topics.sh: |
+{{ .Files.Get "files/create-topics.sh" | indent 4 }}
+---
+# Runs on every sync after the broker is Healthy. Idempotent (--if-not-exists) and exits
+# non-zero if any topic is missing afterwards, so a release never "succeeds" without topics.
+# `sameway` (api + engine) syncs only after this chart's Application is Healthy.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: kafka-topics
+  labels:
+    app.kubernetes.io/name: kafka-topics
+    app.kubernetes.io/part-of: sameway
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  backoffLimit: 3
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: kafka-topics
+        app.kubernetes.io/part-of: sameway
+    spec:
+      restartPolicy: Never
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+      containers:
+        - name: create-topics
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          command: ["/bin/sh", "/scripts/create-topics.sh"]
+          env:
+            - name: BOOTSTRAP
+              value: kafka:{{ .Values.port }}
+            - name: REPLICATION_FACTOR
+              value: {{ .Values.topics.replicationFactor | quote }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: script
+              mountPath: /scripts
+              readOnly: true
+      volumes:
+        - name: script
+          configMap:
+            name: kafka-topics-script

@@ -1,0 +1,3 @@
+.env*
+*.backup.yaml
+sealed-secrets-key*

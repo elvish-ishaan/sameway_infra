@@ -1,0 +1,28 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kafka
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/OWNER/sameway_infra.git
+    targetRevision: main
+    path: charts/kafka
+    helm:
+      valueFiles:
+        - ../../envs/prod/kafka.values.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: sameway
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+    retry:
+      limit: 5
+      backoff: { duration: 30s, factor: 2, maxDuration: 5m }
