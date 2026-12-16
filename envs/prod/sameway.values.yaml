@@ -5,7 +5,7 @@
 # rewrites them with yq. A tag is a git short sha, never `latest`. The migrate image uses the api tag.
 api:
   image:
-    tag: ""
+    tag: "956506d"
   config:
     CORS_ORIGINS: https://sameway.mobi,https://www.sameway.mobi,https://admin.sameway.mobi
     TRACKING_LINK_BASE_URL: https://sameway.mobi
@@ -19,7 +19,7 @@ api:
 
 matchingEngine:
   image:
-    tag: ""
+    tag: "956506d"
 
 ingress:
   host: api.sameway.mobi
