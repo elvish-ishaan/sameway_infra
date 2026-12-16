@@ -13,6 +13,9 @@ Done once. After step 3, git is the only way to change the cluster.
 
 ## 2. Argo CD
 
+Production's Argo CD (v2.13.3) came from Civo's marketplace when the cluster was created. On a
+cluster without it, install it with Helm:
+
 ```sh
 helm repo add argo https://argoproj.github.io/argo-helm
 helm install argocd argo/argo-cd --version 10.20.12 --namespace argocd --create-namespace
@@ -59,11 +62,13 @@ raced its predecessor settles by itself.
 ## 4. Point DNS at it
 
 When `kubectl -n sameway get ingress api` has an address and the certificate is Ready
-(`kubectl -n sameway get certificate`), point `api.sameway.mobi` at it. Check that the client
+(`kubectl -n sameway get certificate`), point `api.sameway.mobi` at it: a CNAME to the Ingress
+address (`<cluster id>.k8s.civo.com`), which follows the nodes. Check that the client
 address the API sees is the real one (`TRUST_PROXY`, docs/deployment.md §5), and that a Socket.IO
 client connects over WebSocket.
 
 ## Pins to refresh now and then
 
-cert-manager `v1.21.3`, Sealed Secrets chart `2.22.0`, Argo CD chart `10.20.12`, Kafka `4.1.0`.
+cert-manager `v1.21.3`, Sealed Secrets chart `2.22.0`, Kafka `4.1.0`; Argo CD is the cluster's own
+(v2.13.3 from Civo; the Helm path above pins chart `10.20.12`).
 Change a pin in `apps/` or `charts/kafka/values.yaml` by pull request; Argo CD applies it.
