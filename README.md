@@ -21,7 +21,7 @@ charts/sameway/   api, matching-engine, migrate hook, Service, Ingress
 charts/kafka/     single-broker KRaft Kafka + topics Job
 cluster/          cluster-wide objects (the Let's Encrypt ClusterIssuer)
 envs/prod/        values per chart (image tags!) and envs/prod/secrets/ (SealedSecrets)
-scripts/          seal-env.sh: .env.prod -> per-service SealedSecrets
+scripts/          seal-env.sh: the api and engine .env.prod files -> per-service SealedSecrets
 ```
 
 ## Deploying
@@ -38,7 +38,7 @@ the engine, then the API, with no downtime.
 
 ## Changing secrets
 
-Edit your `.env.prod`, run `scripts/seal-env.sh`, commit the result, then
+Edit the service's `.env.prod`, run `scripts/seal-env.sh <api env> <engine env>`, commit the result, then
 `kubectl -n sameway rollout restart deployment/api deployment/matching-engine` (a Secret change
 does not restart pods by itself).
 

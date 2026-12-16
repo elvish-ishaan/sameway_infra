@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Splits the production env file into one Secret per service and seals each one with the
-# cluster's Sealed Secrets key, writing envs/prod/secrets/<name>.yaml. Commit those files; the
-# env file itself never leaves your machine.
+# Seals each service's production env file as its own Secret with the cluster's Sealed Secrets
+# key, writing envs/prod/secrets/<name>.yaml. Commit those files; the env files themselves never
+# leave your machine.
 #
-#   scripts/seal-env.sh <path to .env.prod>
-#   DOCKERHUB_USERNAME=… DOCKERHUB_TOKEN=… scripts/seal-env.sh <env file>   # also (re)seals dockerhub-pull
+#   scripts/seal-env.sh <apps/api/.env.prod> <apps/matching-engine/.env.prod>
+#   DOCKERHUB_USERNAME=… DOCKERHUB_TOKEN=… scripts/seal-env.sh <api env> <engine env>   # also (re)seals dockerhub-pull
 #
 # Needs: kubectl, kubeseal, and either access to the cluster (kubeseal fetches the controller's
 # public certificate) or SEALED_SECRETS_CERT=<path to that certificate>.
@@ -12,16 +12,19 @@
 # Each service gets ONLY its own variables (CLAUDE.md §1, §10): the engine never sees DATABASE_URL
 # or the API's keys, and the API never sees the engine's Google credentials. To add a variable,
 # add it to the right list below AND to charts/sameway/values.yaml if it is not a secret.
-# The env file uses Compose quoting (docs/deployment.md §2): single quotes are stripped here.
+# Anything in an env file that is not listed (KAFKA_*, PORT, NODE_ENV, DUMMY_OTP, SEED_REDIS_URL,
+# …) is left out: the chart sets the non-secret ones, and the rest is local-only.
+# The env files use Compose quoting (docs/deployment.md §2): single quotes are stripped here.
 set -euo pipefail
 
-ENV_FILE="${1:?usage: seal-env.sh <env file>}"
+API_ENV="${1:?usage: seal-env.sh <api env file> <matching-engine env file>}"
+ENGINE_ENV="${2:?usage: seal-env.sh <api env file> <matching-engine env file>}"
 NAMESPACE=sameway
 OUT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../envs/prod/secrets" && pwd)"
 
-# Secret key names (left) are the container's env var names; `SRC:DEST` renames one.
+# Secret key names: the same as the container's env var names.
 API_REQUIRED=(
-  DATABASE_URL API_REDIS_URL:REDIS_URL JWT_PRIVATE_KEY JWT_PUBLIC_KEY JWT_KEY_ID ADMIN_TOTP_KEY
+  DATABASE_URL REDIS_URL JWT_PRIVATE_KEY JWT_PUBLIC_KEY JWT_KEY_ID ADMIN_TOTP_KEY
   HCAPTCHA_SECRET HCAPTCHA_SITE_KEY WHATSAPP_ACCESS_TOKEN WHATSAPP_PHONE_NUMBER_ID WHATSAPP_OTP_TEMPLATE
   GOOGLE_ROUTES_API_KEY GOOGLE_PLACES_API_KEY FIREBASE_SERVICE_ACCOUNT_JSON
   RAZORPAY_KEY_ID RAZORPAY_KEY_SECRET RAZORPAY_WEBHOOK_SECRET
@@ -29,18 +32,25 @@ API_REQUIRED=(
 )
 # Empty is allowed: the API treats these as "feature off".
 API_OPTIONAL=(WHATSAPP_OTP_TEXT RAZORPAYX_ACCOUNT_NUMBER RAZORPAYX_WEBHOOK_SECRET OPENROUTER_API_KEY)
-ENGINE_REQUIRED=(ENGINE_REDIS_URL:REDIS_URL GOOGLE_CLOUD_PROJECT GOOGLE_SERVICE_ACCOUNT_JSON ME_GOOGLE_ROUTES_API_KEY)
+ENGINE_REQUIRED=(REDIS_URL GOOGLE_CLOUD_PROJECT GOOGLE_SERVICE_ACCOUNT_JSON ME_GOOGLE_ROUTES_API_KEY)
 
-declare -A ENV
-while IFS= read -r line || [ -n "$line" ]; do
-  line="${line%$'\r'}"
-  [[ "$line" =~ ^[[:space:]]*# || -z "${line//[[:space:]]/}" ]] && continue
-  key="${line%%=*}"
-  val="${line#*=}"
-  # Compose single quotes are taken literally, so just drop the outer pair.
-  [[ "$val" == \'*\' ]] && val="${val:1:${#val}-2}"
-  ENV["$key"]="$val"
-done < "$ENV_FILE"
+declare -A API ENGINE
+# load <env file> <array name>
+load() {
+  local -n target="$2"
+  local line key val
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line%$'\r'}"
+    [[ "$line" =~ ^[[:space:]]*# || -z "${line//[[:space:]]/}" ]] && continue
+    key="${line%%=*}"
+    val="${line#*=}"
+    # Compose single quotes are taken literally, so just drop the outer pair.
+    [[ "$val" == \'*\' ]] && val="${val:1:${#val}-2}"
+    target["$key"]="$val"
+  done < "$1"
+}
+load "$API_ENV" API
+load "$ENGINE_ENV" ENGINE
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -57,26 +67,35 @@ seal() {
   echo "sealed $name -> envs/prod/secrets/$name.yaml"
 }
 
-# collect <file> <required|optional> <SRC[:DEST]>...
+# collect <out file> <array name> <required|optional> <key>...
+# Names every missing required key at once (never a value), then stops before sealing anything.
+MISSING=0
 collect() {
-  local file="$1" mode="$2" spec src dest
-  shift 2
-  for spec in "$@"; do
-    src="${spec%%:*}"
-    dest="${spec##*:}"
-    if [ "$mode" = required ] && [ -z "${ENV[$src]:-}" ]; then
-      echo "missing or empty $src in $ENV_FILE" >&2
-      exit 1
+  local out="$1" service="$2" mode="$3" key
+  local -n source="$2"
+  shift 3
+  for key in "$@"; do
+    if [ "$mode" = required ] && [ -z "${source[$key]:-}" ]; then
+      echo "missing or empty: $key (in the $service env file)" >&2
+      MISSING=1
     fi
-    printf '%s=%s\n' "$dest" "${ENV[$src]:-}" >> "$file"
+    printf '%s=%s\n' "$key" "${source[$key]:-}" >> "$out"
   done
 }
 
-: > "$WORK/api"; collect "$WORK/api" required "${API_REQUIRED[@]}"; collect "$WORK/api" optional "${API_OPTIONAL[@]}"
-: > "$WORK/engine"; collect "$WORK/engine" required "${ENGINE_REQUIRED[@]}"
+: > "$WORK/api"; collect "$WORK/api" API required "${API_REQUIRED[@]}"; collect "$WORK/api" API optional "${API_OPTIONAL[@]}"
+: > "$WORK/engine"; collect "$WORK/engine" ENGINE required "${ENGINE_REQUIRED[@]}"
+[ "$MISSING" = 0 ] || { echo "nothing sealed: fill the keys above in the env files and run again" >&2; exit 1; }
+
+# The engine must hold its own read-only Redis user, not the API's (CLAUDE.md §10).
+if [ "${API[REDIS_URL]}" = "${ENGINE[REDIS_URL]}" ]; then
+  echo "nothing sealed: the engine's REDIS_URL is the API's. Use the read-only matching-engine user's URL" >&2
+  exit 1
+fi
+
 # The direct (non-pooled) URL when the API goes through a pooler: Prisma's migration lock fails
 # through PgBouncer-style pooling (P1002).
-printf 'DATABASE_URL=%s\n' "${ENV[MIGRATE_DATABASE_URL]:-${ENV[DATABASE_URL]:?DATABASE_URL missing}}" > "$WORK/migrate"
+printf 'DATABASE_URL=%s\n' "${API[MIGRATE_DATABASE_URL]:-${API[DATABASE_URL]}}" > "$WORK/migrate"
 
 seal api-secrets "$WORK/api"
 seal engine-secrets "$WORK/engine"

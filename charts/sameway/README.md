@@ -20,7 +20,7 @@ only file the app repo's release workflow edits.
 ## Secrets and config
 
 Each service gets only its own variables (CLAUDE.md §1, §10): `api-secrets`, `engine-secrets` and
-`migrate-secrets`, created from `.env.prod` by `scripts/seal-env.sh`. Non-secret variables are in
+`migrate-secrets`, created from the two services' `.env.prod` files by `scripts/seal-env.sh`. Non-secret variables are in
 `values.yaml` under `api.config` / `matchingEngine.config`. `DUMMY_OTP` is never defined. After
 resealing a Secret, run `kubectl -n sameway rollout restart deployment/<name>`: a Secret change does
 not restart pods by itself.

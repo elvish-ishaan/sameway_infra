@@ -40,7 +40,7 @@ raced its predecessor settles by itself.
 1. **Sealed secrets.** Once the Sealed Secrets controller is Running:
 
    ```sh
-   DOCKERHUB_USERNAME=… DOCKERHUB_TOKEN=… scripts/seal-env.sh /path/to/.env.prod
+   DOCKERHUB_USERNAME=… DOCKERHUB_TOKEN=… scripts/seal-env.sh /path/to/apps/api/.env.prod /path/to/apps/matching-engine/.env.prod
    git add envs/prod/secrets && git commit -m "seal production secrets" && git push
    ```
 
