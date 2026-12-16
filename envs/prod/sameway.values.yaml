@@ -7,9 +7,12 @@ api:
   image:
     tag: ""
   config:
-    CORS_ORIGINS: https://sameway.mobi,https://admin.sameway.mobi
+    CORS_ORIGINS: https://sameway.mobi,https://www.sameway.mobi,https://admin.sameway.mobi
     TRACKING_LINK_BASE_URL: https://sameway.mobi
     ADMIN_CONSOLE_URL: https://admin.sameway.mobi
+    # The WhatsApp template's language exactly as Meta approved it.
+    WHATSAPP_OTP_LANGUAGE: en_US
+    RIDE_CHAT_ENABLED: "true"
     # Traefik is the one proxy in front of the API. Verify after the first deploy that the
     # client address the API sees is the real one (docs/deployment.md §5), then leave it.
     TRUST_PROXY: "1"
