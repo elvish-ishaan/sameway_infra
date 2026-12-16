@@ -22,4 +22,6 @@ matchingEngine:
     tag: "956506d"
 
 ingress:
-  host: api.sameway.mobi
+  # The name DNS points at this cluster. One host only: the certificate is issued for it (HTTP-01),
+  # so a second name that does not resolve here would block the certificate for both.
+  host: prod.sameway.mobi
