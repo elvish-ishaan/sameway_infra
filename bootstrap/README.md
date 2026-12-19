@@ -5,7 +5,7 @@ Done once. After step 3, git is the only way to change the cluster.
 ## 1. The cluster
 
 1. Create a Civo Kubernetes cluster: three small nodes, in the region closest to the managed
-   Postgres and Redis. Pick **Cilium** as the network plugin so NetworkPolicy works (check the
+   Redis. Pick **Cilium** as the network plugin so NetworkPolicy works (check the
    options Civo currently offers). Keep the bundled Traefik ingress (it is the API's entrance;
    ingress-nginx was retired in March 2026 and is not used). Do not install other marketplace apps:
    everything else comes from this repo.
@@ -35,7 +35,7 @@ kubectl apply -f bootstrap/root-app.yaml
 ```
 
 Argo CD now installs, in order: cert-manager and Sealed Secrets (wave 0), the ClusterIssuer and the
-Secrets (wave 1), Kafka (wave 2), then `sameway` (wave 3). Each Application retries, so a step that
+Secrets (wave 1), Kafka and Postgres (wave 2), then `sameway` (wave 3). Each Application retries, so a step that
 raced its predecessor settles by itself.
 
 `sameway` stays failed until two things exist, both done by hand once:
@@ -43,11 +43,20 @@ raced its predecessor settles by itself.
 1. **Sealed secrets.** Once the Sealed Secrets controller is Running:
 
    ```sh
-   DOCKERHUB_USERNAME=… DOCKERHUB_TOKEN=… scripts/seal-env.sh /path/to/apps/api/.env.prod /path/to/apps/matching-engine/.env.prod
+   DOCKERHUB_USERNAME=… DOCKERHUB_TOKEN=… \
+     scripts/seal-env.sh /path/to/apps/api/.env.prod /path/to/apps/matching-engine/.env.prod
    git add envs/prod/secrets && git commit -m "seal production secrets" && git push
    ```
 
-   The Docker Hub token should be read-only. **Back up the controller's private key off the
+   The script also generates the in-cluster Postgres password (never printed) and builds
+   `DATABASE_URL` from it, so the api's env file needs no database URL. Run again later, it
+   reuses the password already in the cluster, so the app is never locked out of a running
+   database. On a rebuilt cluster with an empty database it generates a new one.
+   The Docker Hub token should be read-only. Postgres backups use the API's R2 account and its
+   `R2_BUCKET_NAME` bucket (folder `db_backup/`), encrypted with a generated passphrase: save that
+   passphrase in a password manager (`kubectl -n sameway get secret postgres-backup-r2 -o
+   jsonpath='{.data.BACKUP_PASSPHRASE}' | base64 -d`). Add an R2 lifecycle rule that expires the
+   `db_backup/` prefix after 14 days. **Back up the controller's private key off the
    cluster** (a password manager or vault, never git):
 
    ```sh
@@ -69,6 +78,6 @@ client connects over WebSocket.
 
 ## Pins to refresh now and then
 
-cert-manager `v1.21.3`, Sealed Secrets chart `2.22.0`, Kafka `4.1.0`; Argo CD is the cluster's own
+cert-manager `v1.21.3`, Sealed Secrets chart `2.22.0`, Kafka `4.1.0`, Postgres `17.12`, aws-cli `2.44.5`; Argo CD is the cluster's own
 (v2.13.3 from Civo; the Helm path above pins chart `10.20.12`).
-Change a pin in `apps/` or `charts/kafka/values.yaml` by pull request; Argo CD applies it.
+Change a pin in `apps/` or a chart's `values.yaml` by pull request (a new Postgres major needs a dump and restore, not a tag change); Argo CD applies it.

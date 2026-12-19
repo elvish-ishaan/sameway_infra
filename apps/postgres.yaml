@@ -1,0 +1,31 @@
+# In-cluster Postgres (StatefulSet + backup CronJob). Wave 2 with Kafka: the `sameway`
+# Application (wave 3, whose PreSync Job runs the migrations) syncs only once this is Healthy.
+# Its SealedSecrets (postgres-secrets, postgres-backup-r2) come from the `secrets` Application (wave 1).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: postgres
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/elvish-ishaan/sameway_infra.git
+    targetRevision: main
+    path: charts/postgres
+    helm:
+      valueFiles:
+        - ../../envs/prod/postgres.values.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: sameway
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+    retry:
+      limit: 5
+      backoff: { duration: 30s, factor: 2, maxDuration: 5m }

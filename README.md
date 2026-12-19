@@ -4,10 +4,10 @@ The GitOps repository for Sameway's production Kubernetes cluster (Civo). Argo C
 and makes the cluster match it. Application code, images and the platform docs live in the app
 repo (`sameway.in`); this repo only says *what runs where*.
 
-**Owns:** the Helm charts for the Core API, Matching Engine and Kafka, the Argo CD Applications,
-cluster add-on config (cert-manager issuer) and the SealedSecrets (encrypted, safe to commit).
+**Owns:** the Helm charts for the Core API, Matching Engine, Kafka and Postgres, the Argo CD
+Applications, cluster add-on config (cert-manager issuer) and the SealedSecrets (encrypted, safe to commit).
 
-**Does not own:** Postgres and Redis (managed, outside the cluster), the Traefik ingress (shipped
+**Does not own:** Redis (managed Upstash, outside the cluster), the Traefik ingress (shipped
 with Civo's k3s), the image builds (app repo CI), or the topic catalog (`packages/kafka-schemas`).
 
 **Who writes here:** humans, by pull request, and one bot: the app repo's `Deploy backend`
@@ -19,6 +19,7 @@ bootstrap/        one-time bring-up: README.md and root-app.yaml (the app of app
 apps/             Argo CD Applications, ordered by sync-wave
 charts/sameway/   api, matching-engine, migrate hook, Service, Ingress
 charts/kafka/     single-broker KRaft Kafka + topics Job
+charts/postgres/  single-instance Postgres + 6-hourly encrypted backups to R2
 cluster/          cluster-wide objects (the Let's Encrypt ClusterIssuer)
 envs/prod/        values per chart (image tags!) and envs/prod/secrets/ (SealedSecrets)
 scripts/          seal-env.sh: the api and engine .env.prod files -> per-service SealedSecrets

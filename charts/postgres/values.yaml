@@ -1,0 +1,60 @@
+# Defaults for the in-cluster Postgres. Production overrides live in envs/prod/postgres.values.yaml.
+
+image:
+  # Pinned to a minor line. The same image runs the server and pg_dump, so they always match.
+  repository: postgres
+  tag: "17.12"
+
+# The database and the one role the app uses (api and the migrate Job). The password is only in
+# the `postgres-secrets` SealedSecret. It is read at first start only: changing it later does NOT
+# change the role (see README: rotating the password).
+database: sameway
+user: sameway
+port: 5432
+
+persistence:
+  # This volume is the only live copy of the data (backups are every `backup.schedule`).
+  # Empty = the cluster's default StorageClass (Civo: civo-volume). Expansion on Civo is
+  # offline, so start with room to spare.
+  storageClass: ""
+  size: 20Gi
+
+# Server settings, passed as `-c name=value`.
+config:
+  # api: 2 pods x DATABASE_POOL_MAX (10) + migrate + backup, with headroom. This is the real ceiling
+  # for how many api replicas can run: replicas x pool size must stay under it.
+  max_connections: "100"
+  # About a quarter of the memory limit. Higher = fewer disk reads, more memory per pod.
+  shared_buffers: 128MB
+  # A session stuck inside an open transaction (a crashed client) holds locks and blocks vacuum:
+  # drop it after this long.
+  idle_in_transaction_session_timeout: 60s
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    memory: 896Mi
+
+# Postgres flushes and checkpoints on SIGTERM (fast shutdown); a hard kill means crash recovery.
+terminationGracePeriodSeconds: 60
+
+backup:
+  # pg_dump -Fc every 6 hours = up to 6 h of lost writes if the volume is lost (no WAL archiving).
+  # Shorter = less loss, more R2 writes.
+  schedule: "0 */6 * * *"
+  # The dump goes to s3://<bucket>/<prefix>/<UTC timestamp>.dump.enc. The bucket (R2_BUCKET_NAME,
+  # the one served at the public r2.dev URL) and endpoint come from the `postgres-backup-r2` secret
+  # (they carry the account id, and this repo is public). Each dump is encrypted with that secret's
+  # BACKUP_PASSPHRASE first, so a file anyone can download is still unreadable. Old dumps expire
+  # through an R2 lifecycle rule on this prefix, set once in the Cloudflare dashboard (README), so
+  # this job never needs delete permission. The folder appears with the first upload.
+  prefix: db_backup
+  # Keep the last few finished/failed Jobs visible for debugging.
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 3
+  activeDeadlineSeconds: 1800
+  uploadImage:
+    repository: amazon/aws-cli
+    tag: "2.44.5"

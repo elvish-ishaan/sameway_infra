@@ -1,0 +1,24 @@
+# Only the services that own the database (api, the migrate Job) and the backup Job may reach
+# Postgres. The matching engine is deliberately absent: it has no database access (CLAUDE.md §1),
+# and this makes that a network rule too. Enforced because the cluster uses Cilium.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: postgres
+  labels:
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/part-of: sameway
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: postgres
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values: [api, migrate, postgres-backup]
+      ports:
+        - port: {{ .Values.port }}

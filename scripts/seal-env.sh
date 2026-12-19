@@ -5,6 +5,13 @@
 #
 #   scripts/seal-env.sh <apps/api/.env.prod> <apps/matching-engine/.env.prod>
 #   DOCKERHUB_USERNAME=… DOCKERHUB_TOKEN=… scripts/seal-env.sh <api env> <engine env>   # also (re)seals dockerhub-pull
+#   R2_BACKUP_ACCESS_KEY_ID=… R2_BACKUP_SECRET_ACCESS_KEY=… scripts/seal-env.sh …         # backups use their own R2 token (default: the API's)
+#
+# DATABASE_URL is not read from the env files: the in-cluster Postgres (charts/postgres) is the
+# database, and the URL is built here from its password. That password is taken from
+# $POSTGRES_PASSWORD, else from the postgres-secrets Secret already in the cluster, else generated
+# (first run only). It is never printed. Reusing the cluster's value matters: Postgres reads it once,
+# when its data directory is first created, so a different value here would lock the app out.
 #
 # Needs: kubectl, kubeseal, and either access to the cluster (kubeseal fetches the controller's
 # public certificate) or SEALED_SECRETS_CERT=<path to that certificate>.
@@ -24,7 +31,7 @@ OUT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../envs/prod/secrets" && pwd)"
 
 # Secret key names: the same as the container's env var names.
 API_REQUIRED=(
-  DATABASE_URL REDIS_URL JWT_PRIVATE_KEY JWT_PUBLIC_KEY JWT_KEY_ID ADMIN_TOTP_KEY
+  REDIS_URL JWT_PRIVATE_KEY JWT_PUBLIC_KEY JWT_KEY_ID ADMIN_TOTP_KEY
   HCAPTCHA_SECRET HCAPTCHA_SITE_KEY WHATSAPP_ACCESS_TOKEN WHATSAPP_PHONE_NUMBER_ID WHATSAPP_OTP_TEMPLATE
   GOOGLE_ROUTES_API_KEY GOOGLE_PLACES_API_KEY FIREBASE_SERVICE_ACCOUNT_JSON
   RAZORPAY_KEY_ID RAZORPAY_KEY_SECRET RAZORPAY_WEBHOOK_SECRET
@@ -93,13 +100,42 @@ if [ "${API[REDIS_URL]}" = "${ENGINE[REDIS_URL]}" ]; then
   exit 1
 fi
 
-# The direct (non-pooled) URL when the API goes through a pooler: Prisma's migration lock fails
-# through PgBouncer-style pooling (P1002).
-printf 'DATABASE_URL=%s\n' "${API[MIGRATE_DATABASE_URL]:-${API[DATABASE_URL]}}" > "$WORK/migrate"
+POSTGRES_USER=sameway
+POSTGRES_DB=sameway
+if [ -z "${POSTGRES_PASSWORD:-}" ]; then
+  POSTGRES_PASSWORD="$(kubectl get secret postgres-secrets --namespace "$NAMESPACE" \
+    -o jsonpath='{.data.POSTGRES_PASSWORD}' 2>/dev/null | base64 -d || true)"
+fi
+# Hex only, so it needs no escaping inside the URL.
+[ -n "$POSTGRES_PASSWORD" ] || POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+# In-cluster and plaintext, like Kafka. No pooler in between, so the same direct URL serves the
+# API and the migrate Job (Prisma's migration lock fails through PgBouncer-style pooling, P1002).
+DATABASE_URL="postgresql://$POSTGRES_USER:$POSTGRES_PASSWORD@postgres:5432/$POSTGRES_DB"
+printf 'DATABASE_URL=%s\n' "$DATABASE_URL" >> "$WORK/api"
+printf 'DATABASE_URL=%s\n' "$DATABASE_URL" > "$WORK/migrate"
+printf 'POSTGRES_PASSWORD=%s\n' "$POSTGRES_PASSWORD" > "$WORK/postgres"
 
 seal api-secrets "$WORK/api"
 seal engine-secrets "$WORK/engine"
 seal migrate-secrets "$WORK/migrate"
+seal postgres-secrets "$WORK/postgres"
+
+# Backups: the API's own R2 account and bucket (R2_BUCKET_NAME, folder db_backup/), unless a separate
+# token is given. That bucket is served publicly, so every dump is encrypted before it is uploaded.
+# The passphrase is reused from the cluster when it exists (older dumps need the old one).
+if [ -z "${BACKUP_PASSPHRASE:-}" ]; then
+  BACKUP_PASSPHRASE="$(kubectl get secret postgres-backup-r2 --namespace "$NAMESPACE" \
+    -o jsonpath='{.data.BACKUP_PASSPHRASE}' 2>/dev/null | base64 -d || true)"
+fi
+[ -n "$BACKUP_PASSPHRASE" ] || BACKUP_PASSPHRASE="$(openssl rand -hex 32)"
+{
+  printf 'AWS_ACCESS_KEY_ID=%s\n' "${R2_BACKUP_ACCESS_KEY_ID:-${API[R2_ACCESS_KEY_ID]}}"
+  printf 'AWS_SECRET_ACCESS_KEY=%s\n' "${R2_BACKUP_SECRET_ACCESS_KEY:-${API[R2_SECRET_ACCESS_KEY]}}"
+  printf 'R2_ENDPOINT=https://%s.r2.cloudflarestorage.com\n' "${API[R2_ACCOUNT_ID]}"
+  printf 'R2_BUCKET=%s\n' "${API[R2_BUCKET_NAME]}"
+  printf 'BACKUP_PASSPHRASE=%s\n' "$BACKUP_PASSPHRASE"
+} > "$WORK/backup-r2"
+seal postgres-backup-r2 "$WORK/backup-r2"
 
 if [ -n "${DOCKERHUB_USERNAME:-}" ] && [ -n "${DOCKERHUB_TOKEN:-}" ]; then
   auth="$(printf '%s:%s' "$DOCKERHUB_USERNAME" "$DOCKERHUB_TOKEN" | base64 | tr -d '\n')"

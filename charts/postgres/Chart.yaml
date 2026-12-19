@@ -1,0 +1,6 @@
+apiVersion: v2
+name: postgres
+description: Single-instance PostgreSQL and its scheduled backups to Cloudflare R2 for Sameway
+type: application
+version: 0.1.0
+appVersion: "17"

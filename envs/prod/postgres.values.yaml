@@ -1,0 +1,4 @@
+# Production values for charts/postgres. Defaults and the reasoning are in charts/postgres/values.yaml.
+persistence:
+  # Empty = Civo's default StorageClass (civo-volume). Expansion there is offline: leave room.
+  size: 20Gi

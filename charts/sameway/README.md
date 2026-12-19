@@ -4,8 +4,8 @@
 the API's Service + Ingress. A one-to-one translation of the app repo's
 `infra/production/compose.yaml`.
 
-**Does not own:** Kafka (`charts/kafka`), the Secrets it reads (`envs/prod/secrets/`, SealedSecrets),
-Postgres and Redis (managed, outside the cluster), cert-manager and the ClusterIssuer.
+**Does not own:** Kafka (`charts/kafka`), Postgres (`charts/postgres`), the Secrets it reads
+(`envs/prod/secrets/`, SealedSecrets), Redis (managed, outside the cluster), cert-manager and the ClusterIssuer.
 
 **Who writes here:** humans, by pull request. `envs/prod/sameway.values.yaml` (image tags) is the
 only file the app repo's release workflow edits.
